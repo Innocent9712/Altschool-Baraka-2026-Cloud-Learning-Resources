@@ -1,0 +1,61 @@
+# Security checks in the pipeline: the same scans as on your laptop, for every change.
+# Copy to .github/workflows/security.yml in your repository.
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # New vulnerabilities are published every day, so code that passed last week can fail today.
+  # Scan main every Monday at 06:00 UTC, even if nothing changed.
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+# Every action is pinned to a full commit SHA, with the version in a comment.
+# A tag such as @v7 can be moved to point at different code; a commit SHA can't.
+jobs:
+  # Dependencies (uv.lock), secrets, and Terraform misconfigurations
+  scan-code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Scan the code
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 1 # fail the job if anything is found
+
+  # The image: the base image's operating system packages, plus the app's
+  scan-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          load: true
+          tags: shop-api:${{ github.sha }}
+
+      - name: Scan the image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          scan-type: image
+          image-ref: shop-api:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 1

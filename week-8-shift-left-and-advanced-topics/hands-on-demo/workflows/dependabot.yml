@@ -1,0 +1,21 @@
+# Dependabot opens pull requests when a dependency has a new version or a security fix.
+# Copy to .github/dependabot.yml in your repository (not into .github/workflows/).
+version: 2
+updates:
+  # Python dependencies in uv.lock
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+
+  # The actions in .github/workflows, including SHA-pinned ones: it updates the SHA and the comment
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  # The base image in the Dockerfile
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly

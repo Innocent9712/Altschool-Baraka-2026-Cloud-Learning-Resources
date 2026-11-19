@@ -1,0 +1,16 @@
+# Checks that run on your machine, on the files you're committing, before every `git commit`.
+# Set up once per clone:  uvx pre-commit install
+# Run on every file:      uvx pre-commit run --all-files
+repos:
+  # Secrets: API keys, tokens and passwords in the code
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  # The same lint and format checks as the pipeline
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.5
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
