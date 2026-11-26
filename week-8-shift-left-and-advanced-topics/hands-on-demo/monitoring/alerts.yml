@@ -1,0 +1,22 @@
+groups:
+  - name: shop-api
+    rules:
+      # A symptom users notice: the app can't be reached at all
+      - alert: ShopApiDown
+        expr: up{job="shop-api"} == 0
+        for: 30s
+        labels:
+          severity: page
+        annotations:
+          summary: "Prometheus can't scrape the shop API"
+
+      # A symptom users notice: quotes are failing. 5xx means our fault; 4xx (a wrong code) doesn't count
+      - alert: QuoteErrorRateHigh
+        expr: |
+          sum(rate(http_requests_total{path="/quote", status=~"5.."}[1m]))
+            / sum(rate(http_requests_total{path="/quote"}[1m])) > 0.01
+        for: 30s
+        labels:
+          severity: page
+        annotations:
+          summary: "More than 1% of quotes are failing with a server error"

@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 5s       # real setups use 15s to 60s; short here so the graphs move quickly
+  evaluation_interval: 5s   # how often the alert rules are checked
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: shop-api
+    static_configs:
+      - targets: ["app:8000"]   # the compose service name, on the compose network

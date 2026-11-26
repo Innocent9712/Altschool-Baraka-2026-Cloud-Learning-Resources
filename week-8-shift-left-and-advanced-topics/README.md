@@ -18,7 +18,9 @@ By the end of this week, you should be able to:
 7. Decide whether to fix, accept or defer a finding, and record the decision
 8. Describe platform engineering and internal developer platforms
 9. Define SLIs, SLOs and error budgets, and explain toil, observability and blameless postmortems
-10. Read a three-tier architecture and map this semester's tools onto it
+10. Instrument an app with metrics, watch the four golden signals in Grafana, and alert on symptoms with
+    Prometheus
+11. Read a three-tier architecture and map this semester's tools onto it
 
 ## Materials
 
@@ -26,8 +28,8 @@ By the end of this week, you should be able to:
 |---|---|
 | [shift_left_guide.md](./shift_left_guide.md) | Shift left, the kinds of security checks, CVE/CWE/CVSS, supply-chain security, policy as code, handling findings, rolling it out |
 | [advanced_topics_guide.md](./advanced_topics_guide.md) | How the semester fits together, platform engineering, SRE, observability, incidents, architecture, FinOps, careers |
-| [hands-on-demo/](./hands-on-demo/) | Catch a secret, a vulnerable dependency, image vulnerabilities and a Terraform misconfiguration, on the laptop and in the pipeline |
-| [exercise/](./exercise/) | Shift your Week 7 pipeline left |
+| [hands-on-demo/](./hands-on-demo/) | Catch a secret, a vulnerable dependency, image vulnerabilities and a Terraform misconfiguration, on the laptop and in the pipeline. Then monitor the running app with Prometheus and Grafana |
+| [exercise/](./exercise/) | Shift your Week 7 pipeline left, then make the app observable on your laptop and in AWS |
 
 ## Class Outline
 
@@ -36,7 +38,9 @@ By the end of this week, you should be able to:
    pipeline.
 3. **Supply-chain security**: real attacks on CI pipelines, and how SHA pinning and Dependabot help.
 4. **Putting it all together**: platform engineering, SRE, observability and incident management.
-5. **Architecture and careers**: reading a three-tier architecture, roles, and where the industry is heading.
+5. **Hands-on**: metrics, a golden-signals dashboard and alerts for the running app, and a bad release caught by
+   monitoring.
+6. **Architecture and careers**: reading a three-tier architecture, roles, and where the industry is heading.
 
 ## After Class
 

@@ -134,6 +134,10 @@ Good starting points for what to measure:
 - **Alert on symptoms, not causes.** Page someone when users are affected (error rate up, SLO burning fast), not
   for every high CPU reading. Every alert that wakes someone up should need a human to act.
 
+The [hands-on demo's Step 7](./hands-on-demo/README.md#step-7-watch-the-app-run) builds this on your laptop:
+Prometheus scrapes the shop API's metrics, Grafana shows the four golden signals, and an alert fires on a bad
+release.
+
 ## 5. Incident Management
 
 Things will break. What matters is how quickly you notice, how calmly you respond, and what you learn.

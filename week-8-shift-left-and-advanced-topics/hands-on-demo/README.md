@@ -18,9 +18,10 @@ The earlier a problem is found, the cheaper it is to fix: a secret caught before
 4. Scan the image
 5. Scan the infrastructure code
 6. Put the checks in the pipeline
-7. Cleanup
+7. Watch the app run: metrics, a dashboard and alerts
+8. Cleanup
 
-Steps 1 to 5 run on your laptop and need nothing but Docker. Step 6 needs a GitHub repository.
+Steps 1 to 5 and Step 7 run on your laptop and need nothing but Docker. Step 6 needs a GitHub repository.
 
 ## Prerequisites
 
@@ -52,6 +53,10 @@ Steps 1 to 5 run on your laptop and need nothing but Docker. Step 6 needs a GitH
 | `.pre-commit-config.yaml` | Checks that run before every commit: secrets (gitleaks), lint and format (ruff) |
 | `workflows/security.yml` | The scans as a GitHub Actions workflow, with every action pinned to a commit SHA |
 | `workflows/dependabot.yml` | Dependabot: pull requests for dependency updates |
+| `compose.yaml` | Step 7: the app, Prometheus and Grafana, together on your laptop |
+| `monitoring/prometheus.yml`, `monitoring/alerts.yml` | What Prometheus scrapes, and the alert rules |
+| `monitoring/grafana/` | Grafana's data source and the Shop API dashboard |
+| `monitoring/traffic.py` | Pretend customers: sends quote requests until you stop it |
 
 ---
 
@@ -320,11 +325,194 @@ Dependabot is now watching too. Within a few minutes it opens pull requests for 
 Review them like any other change. A patch release with green checks is usually safe;
 a new Python version needs more thought (`.python-version` and the tests should move with it).
 
----
+## Step 7: Watch the App Run
 
-## Step 7: Cleanup
+Steps 2 to 6 stop problems **before** a release. Some problems only show up once real users arrive: a bug the tests
+missed, a server that falls over. For those you need **monitoring**: the right-hand end of the timeline.
+
+We'll run the app on your laptop next to two of the most common open-source monitoring tools:
+- **Prometheus** collects numbers (**metrics**) from the app every few seconds and checks the alert rules.
+- **Grafana** draws them as a dashboard.
+
+```mermaid
+flowchart LR
+    traffic["traffic.py<br/>pretend customers"] -->|POST /quote| app["Shop API<br/>/metrics"]
+    prom["Prometheus<br/>:9090"] -->|scrapes every 5s| app
+    graf["Grafana<br/>:3000"] -->|queries| prom
+```
+
+### Make the app report its numbers
+
+Add the Prometheus client library:
 
 ```bash
+uv add prometheus-client
+```
+
+In `main.py`, change the imports at the top to:
+
+```python
+import os
+import time
+
+from fastapi import FastAPI, HTTPException, Request, Response
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from pydantic import BaseModel, Field
+```
+
+Then add this straight after the `app = FastAPI(...)` line:
+
+```python
+# --- Metrics: count every request and time it, then publish the numbers on /metrics
+REQUESTS = Counter("http_requests_total", "Requests handled", ["method", "path", "status"])
+LATENCY = Histogram("http_request_duration_seconds", "Time to handle a request", ["method", "path"])
+
+
+@app.get("/metrics")
+def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.middleware("http")
+async def record_metrics(request: Request, call_next):
+    start = time.perf_counter()
+    status = 500  # if the code below crashes, the user gets a 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        # Label with the route (/quote), never the raw URL: random URLs would create endless labels
+        route = request.scope.get("route")
+        path = route.path if route else "unmatched"
+        REQUESTS.labels(request.method, path, status).inc()
+        LATENCY.labels(request.method, path).observe(time.perf_counter() - start)
+```
+
+Every request now goes through `record_metrics`, which adds one to a **counter** (labelled with the path and the
+status code) and records how long it took in a **histogram**. The app doesn't send these numbers anywhere: it
+just shows them on `/metrics`, and Prometheus comes to collect them. That's called **scraping**.
+
+The tests still pass, and nothing else in the app changed:
+
+```bash
+uv run pytest                    # 13 passed
+```
+
+### Start the app and the monitoring stack
+
+`compose.yaml` starts three containers: the app (built from the `Dockerfile`), Prometheus and Grafana. Their
+settings are in `monitoring/`.
+
+```bash
+docker compose up -d --build
+```
+
+Open each one in your browser:
+
+| URL | What you see |
+|---|---|
+| http://localhost:8000/metrics | The app's raw numbers: `http_requests_total`, `http_request_duration_seconds_bucket`, and CPU and memory (`process_...`) |
+| http://localhost:9090/targets | Prometheus' list of what it scrapes: `shop-api` should be **UP** |
+| http://localhost:3000 | Grafana, opened on the **Shop API** dashboard. Empty until traffic arrives |
+
+### Send some traffic
+
+In a **second terminal**, in the same folder, start the pretend customers. Leave it running:
+
+```bash
+uv run monitoring/traffic.py
+```
+
+```
+Sending 10 quotes a second to http://localhost:8000. Ctrl+C to stop.
+14:02:11  200: 44, 400: 4
+14:02:16  200: 45, 400: 3
+```
+
+About 1 in 10 customers types a discount code that doesn't exist, and gets a **400**. Watch the dashboard fill in
+over the next minute. Its four graphs are the **four golden signals** from the advanced topics guide:
+
+| Panel | Signal | Question it answers |
+|---|---|---|
+| Traffic | Requests per second, by status code | How busy are we? |
+| Errors | Share of quotes failing with a **5xx** | Are we failing our users? |
+| Latency | p50 and p95: how long a quote takes | Are we slow? p95 is the slowest 1 in 20 |
+| Saturation | The app's CPU and memory | How full are we? |
+
+The 400s show up under traffic but **not** under errors. A wrong discount code is the user's mistake, and the app
+handled it correctly. A **5xx** is our fault. The **Availability** box turns that into one number for an **SLO**: **99% of
+quotes don't fail with a server error**.
+
+### Ship a bad release
+
+Most outages start with a change (Week 6). Let's make one. In `pricing.py`, someone "simplifies" `discount()` by
+deleting the check for unknown codes. Delete these two lines:
+
+```python
+    if code not in DISCOUNT_CODES:
+        raise ValueError(f"Unknown discount code: {code}")
+```
+
+Release it by rebuilding just the app:
+
+```bash
+docker compose up -d --build app
+```
+
+The traffic terminal starts showing `500` instead of `400`: a wrong code now crashes the app with a `KeyError`.
+Within a minute:
+- The **Errors** panel jumps to about 10%, and the availability number starts falling below 99%.
+- http://localhost:9090/alerts shows **QuoteErrorRateHigh** go from *Pending* to *Firing*. The rule in
+  `monitoring/alerts.yml` waits 30 seconds (`for: 30s`) so that one bad second doesn't page anyone.
+
+Week 7's tests would have caught this bug, because there's a test for unknown codes. Many bugs have no test, and
+monitoring is how you find those.
+
+### Roll back
+
+```bash
+git restore pricing.py
+docker compose up -d --build app
+```
+
+The 500s stop, and a minute later the alert goes back to *Inactive*. The availability number stays below where it
+was. That's the **error budget** being spent: a 99% SLO allows 1 failed quote in 100, and the bad release used some
+of that allowance.
+
+### When the app is down
+
+```bash
+docker compose stop app
+```
+
+The traffic terminal shows `no answer`, and the dashboard's **App up?** box turns red. Without the app there are no
+numbers to scrape, so the graphs tail off over a minute and stop, rather than showing errors. That's why there's a separate alert,
+**ShopApiDown**, on Prometheus' own `up` metric. It fires after 30 seconds. Bring the app back:
+
+```bash
+docker compose start app
+```
+
+### Logs
+
+Metrics tell you **that** something is wrong. Logs tell you **what** happened in each request:
+
+```bash
+docker compose logs app --tail 20
+```
+
+These are plain text lines. In production you'd write structured (JSON) logs and send them to a central store
+(CloudWatch Logs, Loki), so you can search all servers at once. That, and traces, are in the exercise.
+
+Stop the traffic script with **Ctrl+C**.
+
+---
+
+## Step 8: Cleanup
+
+```bash
+docker compose down --rmi local     # stop and remove Step 7's containers and the app image
 gh auth refresh -h github.com -s delete_repo     # once: allow the CLI to delete repositories
 gh repo delete shop-secure --yes
 cd ~ && rm -rf ~/shop-secure
@@ -342,6 +530,7 @@ docker rmi shop-api:scan
 | 4 | `trivy image` | Vulnerabilities in the image, base image included | Laptop and pipeline |
 | 5 | `trivy config` | Misconfigured infrastructure code | Laptop and pipeline |
 | 6 | Pipeline, SHA pins, Dependabot | Everything above, on every change and every week | GitHub |
+| 7 | Prometheus, Grafana, alerts | Problems that only show up while the app runs | Production (here, your laptop) |
 
 ## Troubleshooting
 
@@ -354,3 +543,6 @@ docker rmi shop-api:scan
 | The commit with the fake key isn't blocked | Run `uvx pre-commit install` in this repository first; hooks are installed per clone |
 | `#trivy:ignore` doesn't hide a finding | The comment must be on the line directly above the block, with the exact ID (`AWS-0107`) |
 | `scan-image` fails on a finding you can't fix yet | It's in the base image. Rebuild with a newer base image, or record it in a `.trivyignore` file with the reason, and review it regularly |
+| `docker compose up` says a port is already allocated | Something else uses 8000, 9090 or 3000. Stop it, or change the left-hand port in `compose.yaml` |
+| A Grafana panel says *No data* | Wait a minute after starting `traffic.py`: the graphs need a minute of data. Check http://localhost:9090/targets shows `shop-api` **UP** |
+| `/metrics` is missing `http_requests_total` | It only appears after the first request. Send one, or start `traffic.py` |

@@ -8,3 +8,5 @@ tests
 workflows
 server
 *.md
+compose.yaml
+monitoring
