@@ -11,3 +11,4 @@ Learning content Repo for Altschool Baraka 2026 Cloud Learners - 3rd Semester
 | 6 | Managing Change & Continuous Integration | [week-6-managing-change-and-ci](./week-6-managing-change-and-ci/) |
 | 7 | CI/CD Hands-on | [week-7-cicd-hands-on](./week-7-cicd-hands-on/) |
 | 8 | Shift Left & Advanced Topics | [week-8-shift-left-and-advanced-topics](./week-8-shift-left-and-advanced-topics/) |
+| 9 | Wrap-Up: Working Across Teams & Q&A | [week-9-wrap-up](./week-9-wrap-up/) |
